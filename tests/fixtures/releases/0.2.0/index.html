@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample workspace kit</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 1em; font: 1rem/1.5 system-ui, sans-serif; background: #f3f1ea; color: #192914; }
+  .workspace { max-width: 30em; margin-inline: auto; padding: 1em; border: 1px solid #53714a; border-radius: 0.5em; background: #fff; }
+  .workspace h1 { overflow-wrap: anywhere; }
+  .workspace__body { display: flex; gap: 0.75em; align-items: start; }
+  .workspace__body p { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+  .workspace__actions { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 1em; }
+  .workspace__action { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; padding: 0.6em 0.8em; font: inherit; border: 1px solid #3f673e; border-radius: 0.4em; background: #245835; color: white; }
+  .workspace__action:disabled { background: #f1f1ea; color: #445143; }
+  .workspace__action:focus-visible { outline: 3px solid #234cb0; outline-offset: 2px; }
+  .workspace__image { flex: none; }
+</style>
+<main>
+  <section class="workspace" data-case="public-panel" aria-labelledby="sample-title">
+    <h1 id="sample-title">Workspace ready</h1>
+    <div class="workspace__body" data-slot="body">
+      <img class="workspace__image" src="status.png" alt="" width="22" height="22">
+      <p>Add a first document when you are ready.</p>
+    </div>
+    <div class="workspace__actions">
+      <button class="workspace__action" type="button">Add document</button>
+      <button class="workspace__action" type="button" disabled>Invite member</button>
+    </div>
+  </section>
+</main>
+</html>

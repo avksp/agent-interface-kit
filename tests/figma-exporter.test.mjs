@@ -9,8 +9,8 @@ import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { unzipSync } from "fflate";
-import { makeArchive } from "../integrations/figma-exporter/src/archive.ts";
-import { limits, record, validatePng } from "../integrations/figma-exporter/src/contract.ts";
+import { makeArchive, makeKitArchive } from "../integrations/figma-exporter/src/archive.ts";
+import { kitRequest, kitResult, limits, record, validatePng } from "../integrations/figma-exporter/src/contract.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "aik-figma-exporter-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
@@ -343,7 +343,10 @@ void test("packaged UI binds the submitted alt, rejects stale messages and revok
   const button = new Button();
   const link = new Anchor();
   const status = new Control();
-  const controls = new Map([["#alt", input], ["#capture", button], ["#save", link], ["#status", status]]);
+  const controls = new Map([
+    ["#alt", input], ["#capture", button], ["#save", link], ["#status", status],
+    ["#capture-kit", new Button()], ["#variants", new Input()], ["#modes", new Input()], ["#assets", new Input()],
+  ]);
   /** @type {unknown[]} */
   const outbound = [];
   /** @type {Blob[]} */
@@ -510,4 +513,362 @@ void test("the exact Figma software marker is stripped after both raw observatio
   ]) {
     await assert.rejects(() => makeArchive({ ...original, image: { ...image, png } }, "Blue"), /supported PNG/u);
   }
+});
+
+/** @param {Layer[]} selection @param {Record<string, unknown>} api */
+function kitHost(selection, api = {}) {
+  /** @type {unknown[]} */
+  const replies = [];
+  /** @type {Map<string, () => void>} */
+  const listeners = new Map();
+  const ui = {
+    onmessage: (/** @type {unknown} */ _message) => {},
+    postMessage: (/** @type {unknown} */ message) => { replies.push(message); },
+  };
+  const subscriptions = {
+    on: (/** @type {string} */ event, /** @type {() => void} */ callback) => {
+      assert.ok(!listeners.has(event));
+      listeners.set(event, callback);
+    },
+    off: (/** @type {string} */ event, /** @type {() => void} */ callback) => {
+      assert.equal(listeners.get(event), callback);
+      listeners.delete(event);
+    },
+  };
+  runInNewContext(javascript, { __html__: html, Uint8Array, figma: {
+    currentPage: { type: "PAGE", id: "0:1", selection, ...subscriptions }, ui, ...api,
+    showUI: () => {},
+    ...subscriptions,
+  } });
+  return {
+    dispatch: async (/** @type {unknown} */ message) => {
+      const index = replies.length;
+      ui.onmessage(message);
+      await new Promise((resolve) => setImmediate(resolve));
+      const reply = replies[index];
+      assert.ok(record(reply));
+      return reply;
+    },
+    listeners,
+  };
+}
+
+/** @param {object} fields */
+function requestKit(fields = {}) {
+  return { kind: "capture-kit", requestId: 1, variants: [], modes: [], assets: [], ...fields };
+}
+
+/** @param {Record<string, unknown>} result */
+function capturedKit(result) {
+  assert.equal(result["kind"], "kit-captured", JSON.stringify(result));
+  const value = kitResult(result, 1);
+  assert.ok(value && typeof value !== "string");
+  return value;
+}
+
+/** @param {Record<string, Uint8Array>} files @param {string} name */
+function readKitMember(files, name) {
+  const member = files[name + ".json"];
+  assert.ok(member);
+  /** @type {unknown} */
+  const value = JSON.parse(new TextDecoder().decode(member));
+  /** @type {unknown} */
+  const schema = JSON.parse(readFileSync("schemas/" + name + ".v1.schema.json", "utf8"));
+  assert.ok(record(schema));
+  const validate = new Ajv2020({ strict: true }).compile(schema);
+  assert.ok(validate(value), JSON.stringify(validate.errors));
+  assert.ok(record(value));
+  return value;
+}
+
+void test("kit archives retain only enabled direct variants and validate both members", async () => {
+  const set = { type: "COMPONENT_SET", id: "2:1", parent: { type: "PAGE", id: "0:1" },
+    visible: true, layoutMode: "GRID", width: 420, height: 80 };
+  const firstVariant = { ...frame([{ ...text("First"), x: 0, y: 0 }]), type: "COMPONENT", id: "2:2", parent: set,
+    x: 0, y: 0, variantProperties: { Size: "Normal", State: "Default" } };
+  const secondVariant = { ...frame(), type: "COMPONENT", id: "2:3", parent: set,
+    x: 120, y: 0, variantProperties: { Size: "Normal", State: "Disabled" } };
+  /** @type {string[]} */
+  const lookups = [];
+  const fixture = kitHost([set], {
+    getNodeByIdAsync: (/** @type {string} */ id) => {
+      lookups.push(id);
+      return Promise.resolve([firstVariant, secondVariant].find((node) => node.id === id));
+    },
+  });
+  const request = requestKit({ variants: ["2:3", "2:2"] });
+  const capture = capturedKit(await fixture.dispatch(request));
+  const zip = await makeKitArchive(capture);
+  assert.equal((await fixture.dispatch({ kind: "confirm-kit", requestId: 1 }))["kind"], "kit-confirmed");
+  assert.equal(fixture.listeners.size, 0);
+  assert.deepEqual(lookups, ["2:3", "2:2", "2:3", "2:2"]);
+  const repeated = capturedKit(await fixture.dispatch(request));
+  assert.deepEqual(zip, await makeKitArchive(repeated));
+  const files = unzipSync(zip);
+  assert.deepEqual(Object.keys(files), ["kit-capture.json", "snapshot.json"]);
+  const member = readKitMember(files, "kit-capture");
+  const snapshot = readKitMember(files, "snapshot");
+  assert.ok(Array.isArray(snapshot["roots"]));
+  const roots = /** @type {unknown[]} */ (snapshot["roots"]);
+  assert.deepEqual(roots.map((root) => {
+    assert.ok(record(root) && record(root["facts"]));
+    assert.equal(root["facts"]["x"], undefined);
+    return root["id"];
+  }), ["2:3", "2:2"]);
+  assert.deepEqual(member["setGeometry"], { layoutMode: "GRID", width: 420, height: 80, tiles: [
+    { nodeId: "2:3", x: 120, y: 0, width: 320, height: 100 },
+    { nodeId: "2:2", x: 0, y: 0, width: 320, height: 100 },
+  ] });
+  /** @type {unknown} */
+  const altered = JSON.parse(capture.document);
+  assert.ok(record(altered) && record(altered["sidecar"]) && Array.isArray(altered["sidecar"]["enabledVariants"]));
+  altered["sidecar"]["enabledVariants"].reverse();
+  await assert.rejects(makeKitArchive({ ...capture, document: JSON.stringify(altered) }), /KIT_VARIANT_UNAVAILABLE/u);
+
+  secondVariant.variantProperties = { Size: "", State: "Disabled" };
+  const invalid = await fixture.dispatch(request);
+  assert.equal(invalid["code"], "KIT_VARIANT_UNAVAILABLE");
+  assert.equal(invalid["sourceRef"], "2:3");
+  assert.equal(invalid["field"], "variantProperties");
+});
+
+void test("kit capture joins local styles, aliases, instance identity and passive PNG bytes", async () => {
+  const leaf = { ...rectangle(), x: 0, y: 0, width: 0.8, height: 0.8 };
+  const instance = {
+    ...frame([leaf]), type: "INSTANCE", id: "3:1",
+    parent: { type: "SECTION", id: "0:5", visible: true, parent: { type: "PAGE", id: "0:1" } },
+    fillStyleId: "S:local", boundVariables: { cornerRadius: { type: "VARIABLE_ALIAS", id: "VariableID:1:1" } },
+    resolvedVariableModes: { "VariableCollectionId:1:1": "1:1" },
+    getMainComponentAsync: () => Promise.resolve({ id: "3:2", remote: false, get children() { throw new Error("Master body read"); } }),
+  };
+  const collection = { id: "VariableCollectionId:1:1", remote: false, modes: [{ modeId: "1:1" }, { modeId: "1:2" }] };
+  const alias = { type: "VARIABLE_ALIAS", id: "VariableID:1:2" };
+  /** @type {number | typeof alias} */
+  let terminal = 8;
+  let remote = false;
+  const fixture = kitHost([instance], {
+    getStyleByIdAsync: () => Promise.resolve({ type: "PAINT", remote: false }),
+    variables: {
+      getVariableByIdAsync: (/** @type {string} */ id) => Promise.resolve({
+        remote, resolvedType: "FLOAT", variableCollectionId: collection.id,
+        resolveForConsumer: () => ({ resolvedType: "FLOAT", value: 8 }),
+        valuesByMode: { "1:1": id === alias.id ? terminal : alias },
+      }),
+      getVariableCollectionByIdAsync: () => Promise.resolve(collection),
+    },
+  });
+  const request = requestKit({ assets: ["1:3"], modes: [[collection.id, "1:1"]] });
+  const capture = capturedKit(await fixture.dispatch(request));
+  const zip = await makeKitArchive(capture);
+  const path = "assets/" + createHash("sha256").update(blue).digest("hex") + ".png";
+  const files = unzipSync(zip);
+  assert.deepEqual(Object.keys(files), [path, "kit-capture.json", "snapshot.json"]);
+  assert.deepEqual(Buffer.from(files[path] ?? []), blue);
+  const manifest = readKitMember(files, "kit-capture");
+  assert.deepEqual(manifest["instances"], [{ nodeId: "3:1", localComponentId: "3:2", styleFactsNode: "3:1" }]);
+  assert.deepEqual(manifest["bindings"], [
+    { kind: "local-style", nodeId: "3:1", field: "fillStyleId", styleId: "S:local", styleKind: "PAINT", styleFactsNode: "3:1" },
+    { kind: "local-variable", nodeId: "3:1", field: "cornerRadius", type: "FLOAT", value: 8, chain: [
+      { variableId: "VariableID:1:1", collectionId: collection.id, modeId: "1:1" },
+      { variableId: "VariableID:1:2", collectionId: collection.id, modeId: "1:1" },
+    ] },
+  ]);
+  const capturedSnapshot = readKitMember(files, "snapshot");
+  assert.ok(Array.isArray(capturedSnapshot["roots"]));
+  const capturedRoot = /** @type {unknown} */ (capturedSnapshot["roots"][0]);
+  assert.ok(record(capturedRoot) && Array.isArray(capturedRoot["children"]));
+  const capturedLeaf = /** @type {unknown} */ (capturedRoot["children"][0]);
+  assert.ok(record(capturedLeaf) && record(capturedLeaf["facts"]));
+  assert.equal(capturedLeaf["facts"]["width"], 0.8);
+  assert.equal(capturedLeaf["facts"]["height"], 0.8);
+  assert.equal(capturedLeaf["facts"]["rasterWidth"], 1);
+  assert.equal(capturedLeaf["facts"]["rasterHeight"], 1);
+  assert.equal(capturedLeaf["asset"], path);
+  assert.deepEqual(manifest["assets"], [{
+    nodeId: leaf.id, width: 1, height: 1, bytes: blue.byteLength,
+    assetSha256: createHash("sha256").update(blue).digest("hex"), representation: "local-passive-png",
+  }]);
+  /** @type {unknown} */
+  const altered = JSON.parse(capture.document);
+  assert.ok(record(altered) && record(altered["sidecar"]) && Array.isArray(altered["sidecar"]["bindings"]));
+  const variable = /** @type {unknown} */ (altered["sidecar"]["bindings"][1]);
+  assert.ok(record(variable) && Array.isArray(variable["chain"]));
+  const origin = /** @type {unknown} */ (variable["chain"][0]);
+  assert.ok(record(origin));
+  origin["variableId"] = "VariableID:9:9";
+  await assert.rejects(makeKitArchive({ ...capture, document: JSON.stringify(altered) }), /KIT_REFERENCE_UNRESOLVED/u);
+  origin["variableId"] = "VariableID:1:1";
+  assert.ok(Array.isArray(altered["roots"]));
+  const root = /** @type {unknown} */ (altered["roots"][0]);
+  assert.ok(record(root) && record(root["facts"]) && record(root["facts"]["variableIds"]) &&
+    record(root["facts"]["variableValues"]));
+  root["facts"]["variableIds"]["fillStyleId"] = "VariableID:9:9";
+  root["facts"]["variableValues"]["fillStyleId"] = 8;
+  await assert.rejects(makeKitArchive({ ...capture, document: JSON.stringify(altered) }), /KIT_REFERENCE_UNRESOLVED/u);
+  fixture.listeners.get("selectionchange")?.();
+  assert.equal((await fixture.dispatch({ kind: "confirm-kit", requestId: 1 }))["code"], "CHANGED");
+  assert.equal(fixture.listeners.size, 0);
+  assert.equal((await fixture.dispatch(requestKit()))["code"], "KIT_MODE_REQUIRED");
+  assert.equal((await fixture.dispatch(requestKit({ modes: [[collection.id, "1:2"]] })))["code"], "KIT_MODE_MISMATCH");
+  terminal = { ...alias, id: "VariableID:1:1" };
+  assert.equal((await fixture.dispatch(request))["code"], "KIT_ALIAS_CYCLE");
+  remote = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(await fixture.dispatch(request))), {
+    kind: "kit-failed", requestId: 1, code: "KIT_REMOTE_REFERENCE", sourceRef: "3:1", field: "cornerRadius",
+  });
+});
+
+void test("kit capture refuses invisible ancestry, glass effects and over-limit requests", async () => {
+  const root = { ...frame(), parent: { type: "SECTION", id: "0:5", visible: false,
+    parent: { type: "PAGE", id: "0:1" } }, effects: [{ type: "GLASS", visible: true }] };
+  const fixture = kitHost([root]);
+  assert.equal((await fixture.dispatch(requestKit()))["code"], "KIT_SELECTION");
+  root.parent.visible = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(await fixture.dispatch(requestKit()))), {
+    kind: "kit-failed", requestId: 1, code: "KIT_UNSUPPORTED_EFFECT", sourceRef: "1:1", field: "effects",
+  });
+  const variants = Array.from({ length: 8 }, (_, index) => "2:" + index.toString(10));
+  assert.ok(kitRequest(requestKit({ variants })));
+  assert.equal(kitRequest(requestKit({ variants: [...variants, "2:8"] })), undefined);
+});
+
+void test("kit confirmation observes page changes during a later image export", async () => {
+  const firstImage = { ...rectangle(), x: 0, y: 0 };
+  /** @type {(() => void) | undefined} */
+  let edit;
+  let exports = 0;
+  const secondImage = { ...rectangle(() => {
+    exports += 1;
+    if (exports === 2) edit?.();
+    return Promise.resolve(blue);
+  }), id: "1:4", x: 2, y: 0 };
+  const root = { ...frame([firstImage, secondImage]), parent: { type: "PAGE", id: "0:1" } };
+  const fixture = kitHost([root]);
+  const request = requestKit({ assets: [firstImage.id, secondImage.id] });
+  const capture = capturedKit(await fixture.dispatch(request));
+  assert.equal((await fixture.dispatch({ kind: "confirm-kit", requestId: 1 }))["kind"], "kit-confirmed");
+  const archive = unzipSync(await makeKitArchive(capture));
+  assert.equal(Object.keys(archive).length, 3);
+
+  exports = 0;
+  edit = () => { fixture.listeners.get("nodechange")?.(); };
+  capturedKit(await fixture.dispatch(request));
+  assert.equal((await fixture.dispatch({ kind: "confirm-kit", requestId: 1 }))["code"], "CHANGED");
+  assert.equal(fixture.listeners.size, 0);
+});
+
+void test("kit capture bounds child inspection before reading visibility", async () => {
+  let reads = 0;
+  const hidden = {
+    id: "5:1",
+    get visible() {
+      reads += 1;
+      return false;
+    },
+  };
+  const parent = { type: "PAGE", id: "0:1" };
+  const within = { ...frame(Array.from({ length: 512 }, () => hidden)), parent };
+  const over = { ...frame([...within.children, hidden]), parent };
+  const invalid = await kitHost([over]).dispatch(requestKit());
+  assert.equal(invalid["code"], "KIT_LIMIT_EXCEEDED");
+  assert.equal(invalid["field"], "children");
+  assert.equal(reads, 0);
+  capturedKit(await kitHost([within]).dispatch(requestKit()));
+  assert.equal(reads, 512);
+});
+
+void test("kit capture excludes a hidden paint alias from aggregate bindings", async () => {
+  const visibleAlias = { type: "VARIABLE_ALIAS", id: "VariableID:1:1" };
+  const hiddenAlias = { type: "VARIABLE_ALIAS", id: "VariableID:1:2" };
+  const collection = "VariableCollectionId:1:1";
+  const root = {
+    ...frame(),
+    parent: { type: "PAGE", id: "0:1" },
+    fills: [
+      { ...color, boundVariables: { color: visibleAlias } },
+      { ...color, visible: false, boundVariables: { color: hiddenAlias } },
+    ],
+    boundVariables: { fills: [visibleAlias, hiddenAlias] },
+    resolvedVariableModes: { [collection]: "1:1" },
+  };
+  const fixture = kitHost([root], {
+    variables: {
+      getVariableByIdAsync: (/** @type {string} */ id) => {
+        assert.equal(id, visibleAlias.id);
+        return Promise.resolve({
+          remote: false, resolvedType: "COLOR", variableCollectionId: collection,
+          resolveForConsumer: () => ({ resolvedType: "COLOR", value: color.color }),
+          valuesByMode: { "1:1": color.color },
+        });
+      },
+      getVariableCollectionByIdAsync: () => Promise.resolve({ remote: false, modes: [{ modeId: "1:1" }] }),
+    },
+  });
+  const capture = capturedKit(await fixture.dispatch(requestKit()));
+  const files = unzipSync(await makeKitArchive(capture));
+  const sidecar = readKitMember(files, "kit-capture");
+  assert.deepEqual(sidecar["bindings"], [{
+    kind: "local-variable", nodeId: "1:1", field: "fills.0.color", type: "COLOR", value: color.color,
+    chain: [{ collectionId: collection, modeId: "1:1", variableId: visibleAlias.id }],
+  }]);
+  assert.ok(!capture.document.includes(hiddenAlias.id));
+});
+
+
+void test("kit capture retains individual weights for a mixed stroke", async () => {
+  const root = {
+    ...frame(),
+    parent: { type: "PAGE", id: "0:1" },
+    strokes: [color],
+    strokeWeight: Symbol("mixed"),
+    strokeTopWeight: 2,
+    strokeRightWeight: 0,
+    strokeBottomWeight: 3,
+    strokeLeftWeight: 0,
+    strokeAlign: "INSIDE",
+  };
+  const capture = capturedKit(await kitHost([root]).dispatch(requestKit()));
+  const snapshot = readKitMember(unzipSync(await makeKitArchive(capture)), "snapshot");
+  assert.ok(Array.isArray(snapshot["roots"]));
+  const node = /** @type {unknown} */ (snapshot["roots"][0]);
+  assert.ok(record(node) && record(node["facts"]));
+  assert.equal(node["facts"]["strokeWeight"], undefined);
+  assert.equal(node["facts"]["strokeTopWeight"], 2);
+  assert.equal(node["facts"]["strokeRightWeight"], 0);
+  assert.equal(node["facts"]["strokeBottomWeight"], 3);
+  assert.equal(node["facts"]["strokeLeftWeight"], 0);
+  assert.equal(node["facts"]["strokeAlign"], "INSIDE");
+});
+
+void test("kit capture resolves a scoped remote alias before unsupported shapes", async () => {
+  const vector = { ...rectangle(), type: "VECTOR", x: 0, y: 0 };
+  const remoteId = "VariableID:" + "0".repeat(40) + "/1:2";
+  const label = {
+    ...text("Remote style"),
+    x: 0, y: 2,
+    boundVariables: { fontSize: { type: "VARIABLE_ALIAS", id: remoteId } },
+  };
+  const root = { ...frame([vector, label]), parent: { type: "PAGE", id: "0:1" } };
+  const fixture = kitHost([root], {
+    variables: {
+      getVariableByIdAsync: (/** @type {string} */ id) => {
+        assert.equal(id, remoteId);
+        return Promise.resolve({ remote: true });
+      },
+    },
+  });
+  const refusal = await fixture.dispatch(requestKit());
+  assert.equal(refusal["code"], "KIT_REMOTE_REFERENCE");
+  assert.equal(refusal["sourceRef"], label.id);
+  assert.equal(refusal["field"], "fontSize");
+  const nonlocalId = await kitHost([root], {
+    variables: { getVariableByIdAsync: () => Promise.resolve({ remote: false }) },
+  }).dispatch(requestKit());
+  assert.equal(nonlocalId["code"], "KIT_REFERENCE_UNRESOLVED");
+  assert.equal(nonlocalId["sourceRef"], label.id);
+  assert.equal(nonlocalId["field"], "fontSize");
+  const noAlias = await kitHost([{ ...root, children: [vector, { ...label, visible: false }] }]).dispatch(requestKit());
+  assert.equal(noAlias["code"], "KIT_REFERENCE_UNRESOLVED");
+  assert.equal(noAlias["sourceRef"], vector.id);
+  assert.equal(noAlias["field"], "kind");
 });

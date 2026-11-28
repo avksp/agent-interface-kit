@@ -11,6 +11,7 @@ Agent Interface Kit (AIK) turns saved designs and explicit project rules into re
 The 0.1.0 pilot compiles a supported Figma snapshot into semantic HTML and CSS offline. The CLI has been verified on macOS 15 or later with Apple silicon and Node.js 26.13.1. The supported Node.js range is `>=26.13.1 <27`. Development and release CI use npm 12.2.3.
 
 - [Build and release the npm package](docs/how-to/release-npm.md)
+- [Build a static HTML/CSS UI kit](docs/how-to/build-html-kit.md)
 - [Prepare and publish a Figma Community plugin](docs/how-to/publish-figma-plugin.md)
 
 ## Development

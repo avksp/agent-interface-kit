@@ -14,7 +14,19 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const packageName = "agent-interface-kit";
 const addon = "packages/cli/dist/native/darwin-arm64/secure-fs.node";
 const bin = "packages/cli/src/bin.js";
-const schemas = ["artifact-manifest", "build-lock", "diagnostic", "overlay", "snapshot", "ui-document"];
+const schemas = [
+  "artifact-manifest.v1.schema.json",
+  "build-lock.v1.schema.json",
+  "build-lock.v2.schema.json",
+  "diagnostic.v1.schema.json",
+  "kit-approval.v1.schema.json",
+  "kit-capture.v1.schema.json",
+  "kit-overlay.v1.schema.json",
+  "overlay.v1.schema.json",
+  "snapshot.v1.schema.json",
+  "ui-document.v1.schema.json",
+  "ui-kit.v1.schema.json",
+];
 const runtimeFiles = [
   bin,
   "packages/cli/src/commands/index.js",
@@ -36,7 +48,7 @@ const runtimeFiles = [
 const dependencyNames = /** @type {const} */ (["ajv", "fast-deep-equal", "fast-uri", "json-schema-traverse",
   "require-from-string"]);
 const packageFiles = ["LICENSE", "README.md", "package.json", "dependencies.lock.json", addon,
-  ...runtimeFiles, ...schemas.map((schema) => "schemas/" + schema + ".v1.schema.json")].toSorted();
+  ...runtimeFiles, ...schemas.map((schema) => "schemas/" + schema)].toSorted();
 
 /** @typedef {{version: string, resolved: string, integrity: string, dev?: boolean, hasInstallScript?: boolean,
  * dependencies?: Record<string, string>}} LockedDependency */
@@ -111,6 +123,10 @@ try {
   assert.ok(links.every((line) => /^\s*\/usr\/lib\//u.test(line) || /^\s*\/System\/Library\//u.test(line)));
   execFileSync(join(repo, "node_modules/.bin/tsc"), ["--project", "tsconfig.release.json", "--outDir", stage],
     { cwd: repo, stdio: "inherit" });
+  await mkdir(join(stage, "schemas"), { recursive: true });
+  for (const schema of schemas) {
+    await copyFile(join(repo, "schemas", schema), join(stage, "schemas", schema));
+  }
   await rewriteAliases(stage, runtimeFiles);
   const entrypoint = join(stage, bin);
   assert.ok((await readFile(entrypoint, "utf8")).startsWith("#!/usr/bin/env node\n"));

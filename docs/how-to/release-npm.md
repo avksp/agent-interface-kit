@@ -8,15 +8,15 @@ The pilot package is `agent-interface-kit`. It installs the `aik` command on mac
 
 1. Open **Actions → npm release → Run workflow** on `main`. Keep **publish** unchecked.
 2. Wait for the build to pass. Download the `aik-npm` artifact. It contains the tarball and its manifest with the source commit, package version, file list and SHA-256.
-3. For a local check, use an empty output path and a Mac with Xcode command line tools.
+3. For a local check, use Node.js 26.13.1, npm 12.2.3, a new output directory, and a Mac with Xcode command line tools.
 
 ```sh
 npm ci --ignore-scripts
 node tools/pack-npm.mjs dist/npm
-node tools/smoke-npm.mjs dist/npm/agent-interface-kit-0.1.0.tgz
+node tools/smoke-npm.mjs dist/npm/agent-interface-kit-0.2.0.tgz
 ```
 
-The tarball includes the five production dependency packages from the source lock. The smoke test installs it offline with an empty npm cache. It runs `lock`, `compile`, and `verify` with network access blocked and compares the lock and output bytes with those from the source CLI.
+The 0.2.0 tarball includes the eleven runtime JSON schemas and the five production dependency packages from the source lock. The smoke test checks the schema bytes and installs the tarball with an empty npm cache. It runs `lock`, `compile`, and `verify` for `site-v1` and `kit-v1`. Installation and both profiles run with network access blocked. The installed CLI and the source CLI MUST produce the same command results, lock bytes, and output files.
 
 ## Register the first package
 

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-interface-kit:schema:kit-approval:v1",
+  "additionalProperties": false,
+  "properties": {
+    "approvalId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "catalogSchema": {
+      "const": "aik.ui-kit.v1"
+    },
+    "catalogSha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "overlaySha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": "aik.kit-approval.v1"
+    },
+    "sidecarSha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "snapshotSha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "snapshotSha256",
+    "sidecarSha256",
+    "overlaySha256",
+    "catalogSha256",
+    "catalogSchema",
+    "approvalId"
+  ],
+  "type": "object"
+}

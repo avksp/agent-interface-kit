@@ -2,13 +2,20 @@ import { createHash } from "node:crypto";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import artifact from "../../../schemas/artifact-manifest.v1.schema.json" with { type: "json" };
 import buildLock from "../../../schemas/build-lock.v1.schema.json" with { type: "json" };
+import kitLock from "../../../schemas/build-lock.v2.schema.json" with { type: "json" };
+import kitCapture from "../../../schemas/kit-capture.v1.schema.json" with { type: "json" };
+import kitCatalog from "../../../schemas/ui-kit.v1.schema.json" with { type: "json" };
+import kitOverlay from "../../../schemas/kit-overlay.v1.schema.json" with { type: "json" };
+import kitApproval from "../../../schemas/kit-approval.v1.schema.json" with { type: "json" };
 import diagnostic from "../../../schemas/diagnostic.v1.schema.json" with { type: "json" };
 import overlay from "../../../schemas/overlay.v1.schema.json" with { type: "json" };
 import snapshot from "../../../schemas/snapshot.v1.schema.json" with { type: "json" };
 import uiDocument from "../../../schemas/ui-document.v1.schema.json" with { type: "json" };
 import { CompilerError } from "./contracts.ts";
 import { checkJsonStructure } from "./json-structure.ts";
-import type { ArtifactManifest, BuildLock, Diagnostic, Overlay, Snapshot, UiDocument } from "./contracts.ts";
+import type {
+  ArtifactManifest, BuildLock, Diagnostic, KitApproval, KitCatalog, KitLock, KitOverlay, Overlay, Snapshot, UiDocument,
+} from "./contracts.ts";
 
 export const JSON_LIMIT = 4 * 1024 * 1024;
 export const ASSET_LIMIT = 8 * 1024 * 1024;
@@ -20,6 +27,11 @@ const JSON_DEPTH_LIMIT = 112;
 const ajv = new Ajv2020({ strict: true });
 export const isArtifactManifest = ajv.compile<ArtifactManifest>(artifact);
 export const isBuildLock = ajv.compile<BuildLock>(buildLock);
+export const isKitLock = ajv.compile<KitLock>(kitLock);
+export const isKitCapture = ajv.compile(kitCapture);
+export const isKitCatalog = ajv.compile<KitCatalog>(kitCatalog);
+export const isKitOverlay = ajv.compile<KitOverlay>(kitOverlay);
+export const isKitApproval = ajv.compile<KitApproval>(kitApproval);
 export const isDiagnostic = ajv.compile<Diagnostic>(diagnostic);
 export const isOverlay = ajv.compile<Overlay>(overlay);
 export const isSnapshot = ajv.compile<Snapshot>(snapshot);

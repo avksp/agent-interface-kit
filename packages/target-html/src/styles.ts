@@ -1,5 +1,5 @@
-import { CompilerError } from "../../compile-core/src/contracts.ts";
-import type { JsonObject, JsonValue, UiNode } from "../../compile-core/src/contracts.ts";
+import { CompilerError, KIT_RGB_HEX, isKitFillColorField } from "../../compile-core/src/contracts.ts";
+import type { JsonObject, JsonValue, KitToken, UiNode } from "../../compile-core/src/contracts.ts";
 
 export function object(value: JsonValue | undefined): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
@@ -144,7 +144,111 @@ function strokeWidth(node: UiNode, facts: JsonObject): { property: string; width
   return { property: "border", width: dimension(facts["strokeWeight"], node) ?? 1 };
 }
 
-export function layout(node: UiNode, selector: string, root: boolean, raster: boolean): string[] {
+export function tokenName(key: string): string {
+  if (!/^[a-z][a-z0-9.-]{0,127}$/u.test(key)) throw new CompilerError("KIT_INVALID_TOKEN");
+  return "--aik-" + key.replaceAll("-", "_h").replaceAll(".", "-");
+}
+
+export function tokenValue(token: KitToken): string {
+  if (token.type === "dimension") {
+    if (!Number.isFinite(token.value) || Math.abs(token.value) > 100_000) throw new CompilerError("KIT_INVALID_TOKEN");
+    return px(token.value);
+  }
+  const { r, g, b, a = 1 } = token.value;
+  if (![r, g, b, a].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) {
+    throw new CompilerError("KIT_INVALID_TOKEN");
+  }
+  return "rgb(" + [r, g, b].map((value) => Math.round(value * 255)).join(" ") + " / " + decimal(a) + ")";
+}
+
+const corners = [
+  ["topLeftRadius", "border-top-left-radius"], ["topRightRadius", "border-top-right-radius"],
+  ["bottomRightRadius", "border-bottom-right-radius"], ["bottomLeftRadius", "border-bottom-left-radius"],
+] as const;
+const edges = [
+  ["strokeTopWeight", "top"], ["strokeRightWeight", "right"],
+  ["strokeBottomWeight", "bottom"], ["strokeLeftWeight", "left"],
+] as const;
+
+const lengthProperties = new Map<string, string>([
+  ["cornerRadius", "border-radius"], ...corners,
+  ...edges.map(([key, edge]): [string, string] => [key, "border-" + edge + "-width"]),
+  ["strokeWeight", "border-width"], ["width", "width"], ["height", "min-height"],
+  ["paddingTop", "padding-top"], ["paddingRight", "padding-right"], ["paddingBottom", "padding-bottom"],
+  ["paddingLeft", "padding-left"], ["itemSpacing", "gap"], ["fontSize", "font-size"],
+]);
+
+function tokenDeclarations(node: UiNode, tokens: ReadonlyMap<string, KitToken>): string[] {
+  const result: string[] = [];
+  for (const [field, token] of tokens) {
+    if (/^effects\.\d+\.color$/u.test(field)) continue;
+    let variable = "var(" + tokenName(token.key) + ")";
+    const length = lengthProperties.get(field);
+    if (length && token.type === "dimension") {
+      if (token.value < 0) throw new CompilerError("KIT_INVALID_TOKEN", node.sourceRef);
+      if (field === "width") {
+        result.push("width:" + variable, "max-width:100%");
+        continue;
+      }
+      if (field === "fontSize") variable = "calc(" + variable + " / 16px * 1rem)";
+      const declaration = length + ":" + variable;
+      if (field === "cornerRadius") result.unshift(declaration);
+      else result.push(declaration);
+      continue;
+    }
+    const match = /^(fills|strokes)\.(\d+)\.color$/u.exec(field);
+    if (!match || token.type !== "color") throw new CompilerError("KIT_UNSUPPORTED_TOKEN_FIELD", node.sourceRef);
+    const paints = node.facts?.[match[1] ?? ""];
+    const paint = object(Array.isArray(paints) ? paints[Number(match[2])] : undefined);
+    if (!paint || paint["visible"] === false) throw new CompilerError("KIT_UNSUPPORTED_TOKEN_FIELD", node.sourceRef);
+    const opacity = channel(paint["opacity"] ?? 1, node);
+    if (opacity !== 1) variable = "color-mix(in srgb," + variable + " " + decimal(opacity * 100) + "%,transparent)";
+    const property = match[1] === "strokes" ? "border-color" : node.text === undefined ? "background-color" : "color";
+    result.push(property + ":" + variable);
+  }
+  return result;
+}
+
+function shadowOffset(value: JsonValue | undefined, node: UiNode): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 100_000) {
+    throw new CompilerError("UNSUPPORTED_EFFECT", node.sourceRef);
+  }
+  return px(value);
+}
+
+function boxShadows(node: UiNode, tokens: ReadonlyMap<string, KitToken>): string[] {
+  const effects = node.facts?.["effects"] ?? [];
+  if (!Array.isArray(effects) || effects.length > 8) throw new CompilerError("UNSUPPORTED_EFFECT", node.sourceRef);
+  let matched = 0;
+  const shadows: string[] = [];
+  for (const [index, raw] of effects.entries()) {
+    const effect = object(raw);
+    if (effect?.["visible"] === false) continue;
+    const type = effect?.["type"];
+    const color = object(effect?.["color"]);
+    const offset = object(effect?.["offset"]);
+    const blur = dimension(effect?.["radius"], node);
+    if (effect?.["visible"] !== true || (type !== "DROP_SHADOW" && type !== "INNER_SHADOW") || !color || !offset || blur === undefined) {
+      throw new CompilerError("UNSUPPORTED_EFFECT", node.sourceRef);
+    }
+    const token = tokens.get("effects." + index + ".color");
+    if (token && token.type !== "color") throw new CompilerError("KIT_UNSUPPORTED_TOKEN_FIELD", node.sourceRef);
+    if (token) matched++;
+    const paint = solid({ type: "SOLID", color }, node);
+    shadows.push((type === "INNER_SHADOW" ? "inset " : "") + [
+      shadowOffset(offset["x"], node), shadowOffset(offset["y"], node), px(blur),
+      shadowOffset(effect["spread"], node), token ? "var(" + tokenName(token.key) + ")" : paint,
+    ].join(" "));
+  }
+  if (matched !== [...tokens.keys()].filter((field) => /^effects\.\d+\.color$/u.test(field)).length) {
+    throw new CompilerError("KIT_UNSUPPORTED_TOKEN_FIELD", node.sourceRef);
+  }
+  return shadows;
+}
+
+export function layout(
+  node: UiNode, selector: string, root: boolean, raster: boolean, kitTokens?: ReadonlyMap<string, KitToken>,
+): string[] {
   const facts = node.facts ?? {};
   if (facts["layoutPositioning"] === "ABSOLUTE" || (facts["rotation"] ?? 0) !== 0) {
     throw new CompilerError("UNSUPPORTED_LAYOUT", node.sourceRef);
@@ -156,7 +260,8 @@ export function layout(node: UiNode, selector: string, root: boolean, raster: bo
   const horizontal = facts["layoutSizingHorizontal"];
   const vertical = facts["layoutSizingVertical"];
   if (width !== undefined && (root || raster || horizontal === "FIXED")) {
-    declarations.push("width:min(" + px(width) + ",100%)");
+    if (kitTokens) declarations.push("width:" + px(width), "max-width:100%");
+    else declarations.push("width:min(" + px(width) + ",100%)");
   }
   if (horizontal === "FILL" || facts["layoutAlign"] === "STRETCH") declarations.push("align-self:stretch");
   if (horizontal === "FILL") declarations.push("width:100%");
@@ -184,11 +289,41 @@ export function layout(node: UiNode, selector: string, root: boolean, raster: bo
   if (opacity !== undefined && opacity !== 1) declarations.push("opacity:" + decimal(channel(opacity, node)));
   const stroke = raster ? undefined : firstPaint(facts["strokes"], node);
   if (stroke) {
-    const { property, width: weight } = strokeWidth(node, facts);
-    declarations.push(property + ":" + px(weight) + " solid " + solid(stroke, node));
+    if (kitTokens && facts["strokeAlign"] !== undefined && facts["strokeAlign"] !== "INSIDE") {
+      throw new CompilerError("UNSUPPORTED_PAINT", node.sourceRef);
+    }
+    const color = solid(stroke, node);
+    if (kitTokens && edges.some(([key]) => facts[key] !== undefined)) {
+      for (const [key, edge] of edges) {
+        const weight = dimension(facts[key], node);
+        if (weight === undefined) throw new CompilerError("UNSUPPORTED_PAINT", node.sourceRef);
+        declarations.push("border-" + edge + ":" + px(weight) + " solid " + color);
+      }
+    } else {
+      const { property, width: weight } = strokeWidth(node, facts);
+      declarations.push(property + ":" + px(weight) + " solid " + color);
+    }
   }
   const radius = dimension(facts["cornerRadius"], node);
   if (radius) declarations.push("border-radius:" + px(radius));
+  if (kitTokens) {
+    const foreground = node.intent["kit-text-foreground"];
+    if (foreground !== undefined) {
+      if (node.kind !== "text" || node.text === undefined || typeof foreground !== "string" || !KIT_RGB_HEX.test(foreground)) {
+        throw new CompilerError("KIT_INVALID_OVERLAY", node.sourceRef);
+      }
+      if ([...kitTokens.keys()].some(isKitFillColorField)) throw new CompilerError("KIT_TOKEN_CONFLICT", node.sourceRef);
+      declarations.push("color:" + foreground.toLowerCase());
+    }
+    declarations.push(...tokenDeclarations(node, kitTokens));
+    for (const [field, property] of corners) {
+      const value = dimension(facts[field], node);
+      if (value !== undefined && !kitTokens.has(field)) declarations.push(property + ":" + px(value));
+    }
+    if (facts["clipsContent"] === true) declarations.push("overflow:hidden");
+    const shadows = boxShadows(node, kitTokens);
+    if (shadows.length) declarations.push("box-shadow:" + shadows.join(","));
+  }
   const rules = declarations.length ? [selector + "{" + declarations.join(";") + "}"] : [];
   const responsive = node.intent["responsive-stack"];
   if (responsive !== undefined) {

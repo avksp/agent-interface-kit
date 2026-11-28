@@ -1,8 +1,14 @@
-import { ASSET_LIMIT, JSON_LIMIT, TOTAL_ASSET_LIMIT, checkedPath, checkDistinctPaths, CompilerError, hash } from "../../compile-core/src/index.ts";
-import type { AssetRef, BuildOptions, Diagnostic, JsonObject, OutputTarget, UiDocument, UiNode, VirtualFile } from "../../compile-core/src/contracts.ts";
+import {
+  ASSET_LIMIT, JSON_LIMIT, TOTAL_ASSET_LIMIT, canonicalJson, checkedPath, checkDistinctPaths, CompilerError, hash,
+} from "../../compile-core/src/index.ts";
+import type {
+  AssetRef, BuildOptions, Diagnostic, JsonObject, KitComponent, KitInventory, KitToken, OutputTarget,
+  UiDocument, UiNode, VirtualFile,
+} from "../../compile-core/src/contracts.ts";
+import { validateKitButtonState } from "../../compile-core/src/contracts.ts";
 import { DEPTH_LIMIT, NODE_LIMIT } from "../../compile-core/src/json.ts";
 import { validatedRasterType } from "../../compile-core/src/raster.ts";
-import { baseCss, dimension, layout, object } from "./styles.ts";
+import { baseCss, dimension, layout, object, tokenName, tokenValue } from "./styles.ts";
 
 interface NodePlacement {
   page: string;
@@ -294,10 +300,124 @@ function textFile(path: string, mediaType: string, text: string): VirtualFile {
   return { path, mediaType, bytes: encoder.encode(text + "\n") };
 }
 
+interface KitRenderContext {
+  render: RenderContext;
+  scope: string;
+  member: string;
+  components: ReadonlyMap<string, KitComponent>;
+  slots: ReadonlyMap<string, string>;
+  tokens: ReadonlyMap<string, ReadonlyMap<string, KitToken>>;
+}
+
+const noKitTokens: ReadonlyMap<string, KitToken> = new Map();
+
+function renderKitNode(node: UiNode, context: KitRenderContext, root = false, insideButton = false): string {
+  const { render } = context;
+  const position = render.placements.get(node.id);
+  if (!position) throw new CompilerError("INVALID_UI_DOCUMENT", node.sourceRef);
+  if (node.facts?.["isMask"] === true) throw new CompilerError("UNSUPPORTED_MASK", node.sourceRef);
+  const component = context.components.get(node.id);
+  const slot = context.slots.get(node.id);
+  const className = position.className + " " + context.member + (component ? " aik-kit__" + component.role : "");
+  let attrs = attribute("class", className) + attribute("data-node", node.id);
+  if (slot) attrs += attribute("data-slot", slot);
+  const raster = node.asset !== undefined;
+  render.css.push(...layout(node, context.scope + " ." + context.member + "." + position.className, root, raster,
+    context.tokens.get(node.id) ?? noKitTokens));
+  if (raster) {
+    if (component || node.children.length || node.text !== undefined) throw new CompilerError("UNSUPPORTED_ASSET", node.sourceRef);
+    return emitRaster({ ...node, intent: { "image-alt": "" } }, render, attrs, true);
+  }
+  if (!["frame", "text", "rectangle", "component", "instance"].includes(node.kind)) {
+    throw new CompilerError("UNSUPPORTED_NODE", node.sourceRef);
+  }
+  const role = component?.role;
+  if ((insideButton && role && role !== "text") ||
+      (role === "text" && (node.children.length > 0 || !node.text?.trim()))) {
+    throw new CompilerError("KIT_INVALID_SEMANTICS", node.sourceRef);
+  }
+  if (component) {
+    attrs += attribute("data-kit-component", component.key) + attribute("data-kit-state", component.state);
+    if (role !== "text") attrs += attribute("aria-label", component.name);
+  }
+  let tag = insideButton || node.text !== undefined ? "span" : "div";
+  if (component?.role === "button") {
+    tag = "button";
+    attrs += ' type="button"';
+    const disabledProps = component.props.filter(({ propKey }) => propKey === "disabled");
+    if (disabledProps.length > 1) throw new CompilerError("KIT_DUPLICATE_KEY", node.sourceRef);
+    const disabled = disabledProps[0]?.value;
+    validateKitButtonState(component.state, disabled, node.sourceRef);
+    if (component.state === "disabled" || disabled === true) attrs += " disabled";
+  } else if (role === "region" || role === "dialog") {
+    tag = role === "region" ? "section" : "div";
+    attrs += attribute("role", role);
+  } else if (role === "text" && !insideButton) {
+    tag = "p";
+  }
+  const children = node.children.map((child) => renderKitNode(child, context, false, insideButton || role === "button")).join("");
+  return "<" + tag + attrs + ">" + escapeHtml(node.text ?? "") + children + "</" + tag + ">";
+}
+
+function renderKit(document: UiDocument, kit: KitInventory, assets: ReadonlyMap<string, Uint8Array>) {
+  const fragmentId = hash(encoder.encode(canonicalJson({ document, kit })));
+  const fragmentClass = "aik-kit--fragment-" + fragmentId;
+  const scope = "." + fragmentClass;
+  const member = "aik-kit__node--" + fragmentId;
+  const owned = scope + " :where(." + member;
+  const tokenIndex = new Map(kit.tokens.map((token) => [token.key, token]));
+  const names = new Set<string>();
+  const tokens = kit.tokens.map((token) => {
+    const name = tokenName(token.key);
+    if (names.has(name)) throw new CompilerError("KIT_TOKEN_CONFLICT", kit.sourceRootId);
+    names.add(name);
+    return name + ":" + tokenValue(token);
+  });
+  const tokenByNode = new Map<string, Map<string, KitToken>>();
+  for (const binding of kit.tokenBindings) {
+    const values = tokenByNode.get(binding.nodeId) ?? new Map<string, KitToken>();
+    const token = tokenIndex.get(binding.tokenKey);
+    if (!token || values.has(binding.field)) throw new CompilerError("KIT_TOKEN_UNRESOLVED", binding.nodeId);
+    values.set(binding.field, token);
+    tokenByNode.set(binding.nodeId, values);
+  }
+  const render: RenderContext = {
+    ...indexPages(document, "bem"), assets: indexAssets(document.assets), bytes: assets,
+    files: [], diagnostics: [], emittedAssets: new Set(), emittedAssetBytes: 0,
+    css: [
+      "body.aik-kit-page{margin:0}",
+      scope + "{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding:1rem;font-family:sans-serif;overflow-wrap:anywhere}",
+      owned + "){box-sizing:border-box;min-width:0}",
+      owned + ":is(h1,h2,h3,h4,h5,h6,p)){margin:0;font:inherit}",
+      owned + ":focus-visible){outline:2px solid currentColor;outline-offset:2px}",
+      owned + ".aik-kit__button){appearance:none;border:0;background:none;font:inherit;color:inherit;text-align:inherit;padding:0}",
+      scope + "{" + tokens.join(";") + "}",
+    ],
+  };
+  const context: KitRenderContext = {
+    render, scope, member, components: new Map(kit.components.map((item) => [item.nodeId, item])),
+    slots: new Map(kit.components.flatMap(({ slots }) => slots.map(({ contentNodeId, slot }) => [contentNodeId, slot]))),
+    tokens: tokenByNode,
+  };
+  const body = document.roots.map((root) => renderKitNode(root, context, true)).join("\n");
+  const page = '<!doctype html>\n<html lang="und"><head>\n' +
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n' +
+    '<title>UI Kit</title><link rel="stylesheet" href="styles.css">\n</head><body class="aik-kit-page">\n' +
+    "<main><div" + attribute("class", "aik-kit " + fragmentClass) + ">\n" + body + '\n</div></main>\n</body></html>';
+  render.files.push(textFile("index.html", "text/html", page), textFile("styles.css", "text/css", render.css.join("\n")),
+    textFile("kit.json", "application/json", canonicalJson(kit)));
+  if (render.files.length > 128 || render.files.reduce((total, file) => total + file.bytes.byteLength, 0) > 16 * 1024 * 1024) {
+    throw new CompilerError("KIT_LIMIT_EXCEEDED", kit.sourceRootId);
+  }
+  checkDistinctPaths(render.files.map(({ path }) => path), "INVALID_OUTPUT");
+  return { files: render.files, diagnostics: render.diagnostics };
+}
+
 export const htmlTarget: OutputTarget = {
   id: "html",
   version: "0.1.0",
   profile: "site-v1",
+  kit: { version: "0.2.0-kit.1", render: renderKit },
   render(document, assets, options) {
     if (options.profile !== this.profile || (options.naming !== "plain" && options.naming !== "bem")) {
       throw new CompilerError("INVALID_ARGUMENTS");
