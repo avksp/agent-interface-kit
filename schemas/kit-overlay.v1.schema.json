@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-interface-kit:schema:kit-overlay:v1",
+  "additionalProperties": false,
+  "properties": {
+    "bindings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "accessibleName": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "source-text"
+                  },
+                  "nodeId": {
+                    "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "nodeId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "declared-label"
+                  },
+                  "value": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "axes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 0,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "sourceNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceNodeId",
+          "key",
+          "state",
+          "axes",
+          "accessibleName"
+        ],
+        "type": "object"
+      },
+      "maxItems": 128,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "eventBindings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "eventId": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "sourceNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceNodeId",
+          "eventId",
+          "actionId"
+        ],
+        "type": "object"
+      },
+      "maxItems": 128,
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "propBindings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "propKey": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "sourceNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceNodeId",
+          "propKey",
+          "value"
+        ],
+        "type": "object"
+      },
+      "maxItems": 128,
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "schemaVersion": {
+      "const": "aik.kit-overlay.v1"
+    },
+    "slotBindings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "contentNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "slot": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "sourceNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceNodeId",
+          "contentNodeId",
+          "slot"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "textForegroundOverrides": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "sourceNodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "capturedRgbHex": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "approvedRgbHex": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          }
+        },
+        "required": ["sourceNodeId", "capturedRgbHex", "approvedRgbHex"],
+        "type": "object"
+      },
+      "maxItems": 128,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "tokenBindings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "collectionId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "field": {
+            "pattern": "^[A-Za-z0-9._-]{1,128}$",
+            "type": "string"
+          },
+          "modeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "nodeId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          },
+          "tokenKey": {
+            "pattern": "^[a-z][a-z0-9.-]{0,127}$",
+            "type": "string"
+          },
+          "variableId": {
+            "pattern": "^[A-Za-z0-9:;,_-]{1,128}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeId",
+          "variableId",
+          "collectionId",
+          "modeId",
+          "tokenKey",
+          "field"
+        ],
+        "type": "object"
+      },
+      "maxItems": 256,
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "bindings",
+    "tokenBindings",
+    "slotBindings",
+    "eventBindings",
+    "propBindings"
+  ],
+  "type": "object"
+}

@@ -17,8 +17,8 @@ Compare AIK with existing tools on the same designs. Measure output quality, man
 | Profile | Output | First planned release |
 | --- | --- | --- |
 | `site` | Semantic pages, CSS, local assets, and declared links | 0.1 · HTML/CSS |
-| `ui` | A screen or component with declared properties, slots, and event IDs. The host binds data and effects | 0.2 · React and TypeScript |
-| `kit` | Tokens, themes, component contracts, variants, and examples. A target binding adds component source files | 0.2 · React, TypeScript, and DTCG |
+| `ui` | A screen or component with declared properties, slots, and event IDs. The host binds data and effects | Planned after the HTML/CSS kit |
+| `kit` | A static component catalog with tokens, variants, slots, and event intent | 0.2 · HTML/CSS with BEM |
 
 Select a target, profile, and configuration separately. HTML/CSS is a target. BEM is a CSS naming convention. JavaScript or TypeScript applies to behavior and integrations when required. The support matrix lists valid combinations.
 
@@ -26,9 +26,9 @@ Select a target, profile, and configuration separately. HTML/CSS is a target. BE
 | --- | --- |
 | Designs with a layer tree | Figma selection snapshot in 0.1. Sketch and Penpot in 0.3 |
 | Unstructured input | User story and PNG in 0.4. A model proposes rules for approval |
-| Web output | HTML/CSS and BEM in 0.1. React and TypeScript in 0.2. Vue, Angular, Web Components, and target-specific JS/TS in 0.6 |
-| Native output | React Native in 0.5. SwiftUI and Jetpack Compose in 0.7 |
-| Design exchange | DTCG tokens in 0.2. Editable Figma export and an SVG route in 0.8 |
+| Web output | HTML/CSS pages, then BEM UI kits and screens. React kits and screens follow. Vue, Angular, Web Components, and target-specific JS/TS remain planned |
+| Native output | React Native kits and screens follow React. SwiftUI and Jetpack Compose remain planned |
+| Design exchange | DTCG tokens, editable Figma export, and an SVG route remain planned |
 | Agent interfaces | Versioned JSON CLI in 0.1. MCP and installable coding tool adapters in 0.4 |
 
 Test compatibility before adding another format. The order depends on confirmed editor and SDK capabilities.

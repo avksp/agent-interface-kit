@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-interface-kit:schema:build-lock:v2",
+  "additionalProperties": false,
+  "properties": {
+    "buildId": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        "assets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "sha256": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "catalog": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        "overlay": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        "sidecar": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        "snapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "snapshot",
+        "sidecar",
+        "overlay",
+        "catalog",
+        "approval",
+        "assets"
+      ],
+      "type": "object"
+    },
+    "naming": {
+      "const": "bem"
+    },
+    "profile": {
+      "const": "kit-v1"
+    },
+    "schemaVersion": {
+      "const": "aik.build-lock.v2"
+    },
+    "toolchain": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactManifestSchema": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "core": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kitApprovalSchema": {
+          "const": "aik.kit-approval.v1"
+        },
+        "kitCaptureSchema": {
+          "const": "aik.kit-capture.v1"
+        },
+        "kitCatalogSchema": {
+          "const": "aik.ui-kit.v1"
+        },
+        "kitOverlaySchema": {
+          "const": "aik.kit-overlay.v1"
+        },
+        "node": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "snapshotSchema": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "sourceAdapter": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "target": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "snapshotSchema",
+        "kitCaptureSchema",
+        "kitCatalogSchema",
+        "sourceAdapter",
+        "core",
+        "target",
+        "artifactManifestSchema",
+        "kitOverlaySchema",
+        "kitApprovalSchema"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "profile",
+    "naming",
+    "buildId",
+    "inputs",
+    "toolchain"
+  ],
+  "type": "object"
+}
