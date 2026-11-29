@@ -1,0 +1,19 @@
+{
+  "name": "agent-interface-kit",
+  "version": "0.2.0",
+  "description": "Deterministic design-to-UI compiler toolkit for coding agents.",
+  "author": {
+    "name": "Agent Interface Kit contributors"
+  },
+  "homepage": "https://github.com/avksp/agent-interface-kit",
+  "repository": "https://github.com/avksp/agent-interface-kit",
+  "license": "Apache-2.0",
+  "keywords": [
+    "agents",
+    "compiler",
+    "design-to-ui",
+    "figma",
+    "ui-kit"
+  ],
+  "skills": "skills"
+}
