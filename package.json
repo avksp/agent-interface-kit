@@ -27,12 +27,12 @@
     "review:route": "node tools/review-route.mjs"
   },
   "devDependencies": {
-    "@swc/core": "1.16.22",
-    "@types/node": "26.6.6",
+    "@swc/core": "1.16.30",
+    "@types/node": "26.6.11",
     "ajv": "8.20.0",
     "dependency-cruiser": "18.9.0",
-    "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2008",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   }
 }
