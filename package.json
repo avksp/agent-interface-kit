@@ -29,7 +29,7 @@
   "devDependencies": {
     "@swc/core": "1.16.22",
     "@types/node": "26.6.6",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "dependency-cruiser": "18.9.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
